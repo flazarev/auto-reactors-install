@@ -1,0 +1,111 @@
+$${
+// A — улучшенный теплоотвод. C — компонентный. Точка — место для подачи стержня из МЭ.
+SPLIT("|",".A.A.A.A.|ACACACACA|.A.A.A.A.|A.A.A.A.A|ACACACACA|.A.A.A.A.",&reactor_rows);
+
+IF(%GUI% == "NONE");
+    LOG("Открой выключенный реактор IC2 6×9 и оставь курсор пустым.");
+    DO(100);
+        WAIT(2t);
+        IF(%GUI% != "NONE");
+            BREAK;
+        ENDIF;
+    LOOP;
+ENDIF;
+
+// У полного реактора 54 ячейки схемы, 36 ячеек игрока и 4 служебные ячейки.
+IF((%GUI% != "GUINUCLEARREACTOR") || (%CONTAINERSLOTS% != 94));
+    LOG("Открой реактор IC2 с шестью реакторными камерами.");
+    STOP;
+ENDIF;
+
+SET(#placed,0);
+SET(#missing_advanced,0);
+SET(#missing_component,0);
+
+// Первый проход проверяет ячейки охлаждения. Второй заполняет пустые.
+FOR(#pass,1,2);
+    FOR(#row,0,5);
+        SPLIT("","%&reactor_rows[%#row%]%",&reactor_cells);
+        FOR(#column,0,8);
+            SET(&cell,"%&reactor_cells[%#column%]%");
+            IF((%&cell% == "A") || (%&cell% == "C"));
+                IF((%GUI% != "GUINUCLEARREACTOR") || (%CONTAINERSLOTS% != 94));
+                    STOP;
+                ENDIF;
+
+                SET(&required,"IC2:reactorVentGold");
+                IF(%&cell% == "C");
+                    SET(&required,"IC2:reactorVentSpread");
+                ENDIF;
+                #target_slot = (#row * 9) + #column;
+                GETSLOTITEM(%#target_slot%,&target_item,#target_count);
+                IF((#target_count > 0) && ((#target_count != 1) || (%&target_item% != %&required%)));
+                    #shown_row = #row + 1;
+                    #shown_column = #column + 1;
+                    LOG("В ряду %#shown_row%, столбце %#shown_column% лежит другой предмет. Освободи эту ячейку и повтори запуск.");
+                    STOP;
+                ENDIF;
+
+                IF((#pass == 2) && (#target_count == 0));
+                    GETSLOT("%&required%",#source_slot,54);
+                    IF((#source_slot >= 54) && (#source_slot <= 89));
+                        GETSLOTITEM(%#source_slot%,&source_item,#source_count,#source_damage);
+                        IF((#source_count != 1) || (%&source_item% != %&required%));
+                            LOG("Содержимое инвентаря изменилось. Повтори запуск.");
+                            STOP;
+                        ENDIF;
+
+                        SLOTCLICK(%#source_slot%,l);
+                        GETSLOTITEM(%#source_slot%,&item_after_pickup,#count_after_pickup,#damage_after_pickup);
+                        IF(#count_after_pickup != 0);
+                            IF((%&item_after_pickup% != %&source_item%) || (#damage_after_pickup != #source_damage));
+                                SLOTCLICK(%#source_slot%,l);
+                            ENDIF;
+                            LOG("Не удалось взять теплоотвод. Освободи курсор и повтори запуск.");
+                            STOP;
+                        ENDIF;
+
+                        GETSLOTITEM(%#target_slot%,&target_item,#target_count);
+                        IF(#target_count > 0);
+                            SLOTCLICK(%#source_slot%,l);
+                            LOG("Ячейку охлаждения заняли во время выкладки. Проверь схему и повтори запуск.");
+                            STOP;
+                        ENDIF;
+
+                        SLOTCLICK(%#target_slot%,r);
+                        GETSLOTITEM(%#target_slot%,&target_item,#target_count);
+                        IF((#target_count != 1) || (%&target_item% != %&required%));
+                            SLOTCLICK(%#source_slot%,l);
+                            LOG("Реактор не принял теплоотвод. Проверь ячейку и повтори запуск.");
+                            STOP;
+                        ENDIF;
+
+                        WAIT(3t);
+                        IF((%GUI% != "GUINUCLEARREACTOR") || (%CONTAINERSLOTS% != 94));
+                            STOP;
+                        ENDIF;
+                        GETSLOTITEM(%#target_slot%,&target_item,#target_count);
+                        IF((#target_count != 1) || (%&target_item% != %&required%));
+                            LOG("Ячейка изменилась после клика. Проверь схему и повтори запуск.");
+                            STOP;
+                        ENDIF;
+                        INC(#placed);
+                    ELSE;
+                        IF(%&cell% == "A");
+                            INC(#missing_advanced);
+                        ELSE;
+                            INC(#missing_component);
+                        ENDIF;
+                    ENDIF;
+                ENDIF;
+            ENDIF;
+        NEXT;
+    NEXT;
+NEXT;
+
+IF((#missing_advanced + #missing_component) > 0);
+    LOG("Поставлено %#placed%. Осталось доложить %#missing_advanced% улучшенных и %#missing_component% компонентных теплоотводов.");
+ELSE;
+    LOG("Схема охлаждения готова. Установлено теплоотводов %#placed%.");
+ENDIF;
+}$$
