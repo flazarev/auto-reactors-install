@@ -121,19 +121,19 @@ local function inspect()
   return pending
 end
 
-local function internalStock(ignored)
+local function sameStack(first, second)
+  return first and second and first.name == second.name and first.damage == second.damage
+    and first.size == second.size
+end
+
+local function internalStock(rejectedSlots)
   local stock, empty = {[items.A] = 0, [items.C] = 0}, {}
   local sources = {[items.A] = {}, [items.C] = {}}
   for slot = 1, slots do
     local stack = inventory.getStackInInternalSlot(slot)
-    local rejected = ignored and ignored[slot]
-    if rejected and (not stack or stack.name ~= rejected.name or stack.damage ~= rejected.damage
-      or stack.size ~= rejected.size) then
-      ignored[slot], rejected = nil, nil
-    end
     if not stack then
       empty[#empty + 1] = slot
-    elseif sources[stack.name] and not rejected then
+    elseif sources[stack.name] and not sameStack(stack, rejectedSlots and rejectedSlots[slot]) then
       local matches = sources[stack.name]
       matches[#matches + 1] = slot
       stock[stack.name] = stock[stack.name] + stack.size
@@ -149,7 +149,7 @@ local function neededTypes(needed)
   return table.concat(names, " и ")
 end
 
-local function takeVents(needed, slotBudget, ignored)
+local function takeVents(needed, slotBudget, rejectedSlots)
   mover.park()
   mover.face(2)
   local size = inventory.getInventorySize(sides.front)
@@ -157,7 +157,7 @@ local function takeVents(needed, slotBudget, ignored)
     mover.face(0)
     return nil, "МЭ-интерфейс за стартовой точкой не доступен как инвентарь"
   end
-  local stock, destinations = internalStock(ignored)
+  local stock, destinations = internalStock(rejectedSlots)
   slotBudget = math.min(slotBudget or slots, #destinations)
   if slotBudget == 0 then
     mover.face(0)
@@ -220,7 +220,7 @@ local function takeVents(needed, slotBudget, ignored)
 end
 
 local function loadInitialStock()
-  local stock, empty = internalStock()
+  local stock, empty, sources = internalStock()
   local free = #empty
   local carried = stock[items.A] + stock[items.C]
   if free == 0 and carried == 0 then stop("Нет свободных слотов для теплоотводов") end
@@ -241,10 +241,14 @@ local function loadInitialStock()
         if carried == 0 then stop(reason) end
         print("Пополнение на старте: " .. reason)
       end
-      stock = internalStock()
+      stock, empty, sources = internalStock()
     end
   end
   print(("Перед выездом в роботе улучшенных %d, компонентных %d."):format(stock[items.A], stock[items.C]))
+  for _, item in ipairs(ventTypes) do
+    local matches = sources[item]
+    if #matches > 0 then print(("%s в слотах %s."):format(item, table.concat(matches, ", "))) end
+  end
 end
 
 local function confirmPlacement(cell, attempts, fail)
@@ -257,43 +261,41 @@ local function confirmPlacement(cell, attempts, fail)
   end
 end
 
-local function placeVent(cell, available, ignored, fail)
-  local candidates = #available
-  local lastAttempt
-  while #available > 0 do
-    local source = available[1]
+local function placeVent(cell, available, rejectedSlots, fail)
+  local candidates, lastAttempt = 0, "ранее проверенные предметы остались в тех же слотах"
+  for i, source in ipairs(available) do
     local vent = inventory.getStackInInternalSlot(source)
     if not vent or vent.name ~= cell.item then fail("инвентарь робота изменился во время выкладки") end
+    if not sameStack(vent, rejectedSlots[source]) then
+      candidates = candidates + 1
+      selectSlot(source)
+      local accepted, failure = inventory.dropIntoSlot(sides.down, cell.slot, 1)
+      local verified, readError = confirmPlacement(cell, accepted and 3 or 1, fail)
+      if verified then
+        if accepted and vent.size == 1 then table.remove(available, i) end
+        return accepted and 1 or 0
+      end
 
-    selectSlot(source)
-    local accepted, failure = inventory.dropIntoSlot(sides.down, cell.slot, 1)
-    local verified, readError = confirmPlacement(cell, accepted and 3 or 1, fail)
-    if verified then
-      if accepted and vent.size == 1 then table.remove(available, 1) end
-      return accepted and 1 or 0
+      lastAttempt = ("слот робота %d, метаданные %s, ответ %s")
+        :format(source, tostring(vent.damage), tostring(readError or failure or "ячейка осталась пустой"))
+      local after = inventory.getStackInInternalSlot(source)
+      if accepted or readError or not sameStack(vent, after) then
+        fail(("ряд %d, столбец %d: перенос %s не подтверждён (%s)")
+          :format(cell.row, cell.column, cell.item, lastAttempt))
+      end
+      if candidates == 1 and i < #available then
+        print(("Ячейка отклонила теплоотвод из слота %d. Пробую другой того же типа."):format(source))
+      end
+      rejectedSlots[source] = vent
     end
-
-    lastAttempt = ("слот робота %d, метаданные %s, ответ %s")
-      :format(source, tostring(vent.damage), tostring(readError or failure or "ячейка осталась пустой"))
-    local after = inventory.getStackInInternalSlot(source)
-    if accepted or readError or not after or after.name ~= vent.name or after.damage ~= vent.damage
-      or after.size ~= vent.size then
-      fail(("ряд %d, столбец %d: перенос %s не подтверждён (%s)")
-        :format(cell.row, cell.column, cell.item, lastAttempt))
-    end
-    if #available == candidates and candidates > 1 then
-      print(("Реактор отклонил теплоотвод из слота %d. Пробую другой предмет того же типа."):format(source))
-    end
-    ignored[source] = vent
-    table.remove(available, 1)
   end
   return nil, ("ряд %d, столбец %d пуст. Реактор не принял %s из проверенных слотов (%d). Последняя попытка: %s")
     :format(cell.row, cell.column, cell.item, candidates, lastAttempt)
 end
 
-local function placeBatch(pending, alreadyPlaced, ignored, fail)
+local function placeBatch(pending, alreadyPlaced, rejectedCells, fail)
   local needed, batch = {}, 0
-  local _, _, sources = internalStock(ignored)
+  local _, _, sources = internalStock()
   print(("Пустых ячеек %d. Выкладываю теплоотводы из инвентаря."):format(#pending))
   for index, cell in ipairs(pending) do
     local available = sources[cell.item]
@@ -302,7 +304,9 @@ local function placeBatch(pending, alreadyPlaced, ignored, fail)
       if reason then fail("не удалось прочитать слот " .. cell.slot .. " (" .. reason .. ")") end
       if not stack then
         if batch == 0 then print(("Ставлю первый теплоотвод порции, ряд %d, столбец %d."):format(cell.row, cell.column)) end
-        local added, rejection = placeVent(cell, available, ignored, fail)
+        local rejectedSlots = rejectedCells[cell.slot] or {}
+        local added, rejection = placeVent(cell, available, rejectedSlots, fail)
+        if next(rejectedSlots) then rejectedCells[cell.slot] = rejectedSlots end
         if not added then
           local replacements = 0
           for i = index, #pending do
@@ -334,7 +338,7 @@ local function recheckCurrent(fail)
   end
 end
 
-local function fillReactor(target, index, ignored)
+local function fillReactor(target, index)
   local name = ("Реактор %d (%d, %d, %d)"):format(index, target.x, plan.y, target.z)
   local function fail(reason)
     stop(name .. " остался незавершённым. " .. reason)
@@ -345,10 +349,10 @@ local function fillReactor(target, index, ignored)
   local pending, reason, missing = inspect()
   if not pending then return 0, reason, missing end
 
-  local placed, replacements = 0, {}
+  local placed, replacements, rejectedCells = 0, {}, {}
   while #pending > 0 do
     local previous = #pending
-    local batch, needed, rejectedCell, rejection = placeBatch(pending, placed, ignored, fail)
+    local batch, needed, rejectedCell, rejection = placeBatch(pending, placed, rejectedCells, fail)
     placed = placed + batch
     if rejectedCell then
       if replacements[rejectedCell.slot] then fail(rejection .. ". Замена из МЭ-интерфейса тоже отклонена") end
@@ -359,7 +363,7 @@ local function fillReactor(target, index, ignored)
     local replenishing = next(needed) ~= nil
     if replenishing then
       print(name .. ". Еду к МЭ-интерфейсу за теплоотводами: " .. neededTypes(needed) .. ".")
-      local loaded, reason = takeVents(needed, nil, ignored)
+      local loaded, reason = takeVents(needed, nil, rejectedCell and rejectedCells[rejectedCell.slot])
       if not loaded then fail(reason) end
       print("Возвращаюсь к той же точке. " .. name .. ".")
       mover.moveTo(target.x, target.z)
@@ -388,11 +392,10 @@ local function run()
   loadInitialStock()
   if plan.rememberStart then plan.rememberStart() end
   local index, ready, missing, skipped, placed = 0, 0, 0, 0, 0
-  local ignored = {}
   for _, group in ipairs(plan.groups) do
     for _, target in ipairs(group.targets) do
       index = index + 1
-      local added, reason, absent = fillReactor(target, index, ignored)
+      local added, reason, absent = fillReactor(target, index)
       placed = placed + added
       if reason then
         if absent then missing = missing + 1 else skipped = skipped + 1 end
