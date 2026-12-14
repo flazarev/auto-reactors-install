@@ -1003,17 +1003,17 @@ return {
   core = {
     item = "IC2:blockGenerator", damage = 5,
     block = "IC2:blockGenerator", meta = 5,
-    stock = 8,
+    stock = 17,
   },
   chamber = {
     item = "IC2:blockReactorChamber", damage = 0,
     block = "IC2:blockReactorChamber", meta = 0,
-    stock = 48,
+    stock = 102,
   },
   support = {
     item = "minecraft:cobblestone", damage = 0,
     block = "minecraft:cobblestone", meta = 0,
-    stock = 4,
+    stock = 17,
   },
 }
 ]=],
@@ -1024,8 +1024,25 @@ local root = "/home/reactor_installer"
 if not fs.exists(root) then assert(fs.makeDirectory(root)) end
 assert(fs.isDirectory(root), "РџСѓС‚СЊ СѓСЃС‚Р°РЅРѕРІРєРё Р·Р°РЅСЏС‚: " .. root)
 
+local function hasLegacyConfig(path)
+  local file = io.open(path, "rb")
+  if not file then return false end
+  local current = file:read("*a")
+  file:close()
+  if not current then return false end
+
+  local legacy = files["config.lua"]
+  for part, stock in pairs({core = 8, chamber = 48, support = 4}) do
+    legacy = legacy:gsub("(  " .. part .. " = {.-\n    stock = )%d+,", function(prefix)
+      return prefix .. stock .. ","
+    end)
+  end
+  return current:gsub("\r\n", "\n") == legacy
+end
+
 local names = {"install.lua", "fill.lua"}
-if not fs.exists(root .. "/config.lua") then
+local config = root .. "/config.lua"
+if not fs.exists(config) or hasLegacyConfig(config) then
   names[#names + 1] = "config.lua"
 end
 
