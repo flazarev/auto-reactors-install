@@ -287,22 +287,29 @@ local function placeVent(cell, available, ignored, fail)
     ignored[source] = vent
     table.remove(available, 1)
   end
-  fail(("ряд %d, столбец %d пуст. Реактор не принял %s из проверенных слотов (%d). Последняя попытка: %s")
-    :format(cell.row, cell.column, cell.item, candidates, lastAttempt))
+  return nil, ("ряд %d, столбец %d пуст. Реактор не принял %s из проверенных слотов (%d). Последняя попытка: %s")
+    :format(cell.row, cell.column, cell.item, candidates, lastAttempt)
 end
 
 local function placeBatch(pending, alreadyPlaced, ignored, fail)
   local needed, batch = {}, 0
   local _, _, sources = internalStock(ignored)
   print(("Пустых ячеек %d. Выкладываю теплоотводы из инвентаря."):format(#pending))
-  for _, cell in ipairs(pending) do
+  for index, cell in ipairs(pending) do
     local available = sources[cell.item]
     if #available > 0 then
       local stack, reason = readSlot(sides.down, cell.slot)
       if reason then fail("не удалось прочитать слот " .. cell.slot .. " (" .. reason .. ")") end
       if not stack then
         if batch == 0 then print(("Ставлю первый теплоотвод порции, ряд %d, столбец %d."):format(cell.row, cell.column)) end
-        local added = placeVent(cell, available, ignored, fail)
+        local added, rejection = placeVent(cell, available, ignored, fail)
+        if not added then
+          local replacements = 0
+          for i = index, #pending do
+            if pending[i].item == cell.item then replacements = replacements + 1 end
+          end
+          return batch, {[cell.item] = replacements}, cell, rejection
+        end
         if added > 0 then
           batch = batch + added
           if batch % 5 == 0 then print(("Выложено на реактор %d теплоотводов."):format(alreadyPlaced + batch)) end
@@ -338,11 +345,17 @@ local function fillReactor(target, index, ignored)
   local pending, reason, missing = inspect()
   if not pending then return 0, reason, missing end
 
-  local placed = 0
+  local placed, replacements = 0, {}
   while #pending > 0 do
     local previous = #pending
-    local batch, needed = placeBatch(pending, placed, ignored, fail)
+    local batch, needed, rejectedCell, rejection = placeBatch(pending, placed, ignored, fail)
     placed = placed + batch
+    if rejectedCell then
+      if replacements[rejectedCell.slot] then fail(rejection .. ". Замена из МЭ-интерфейса тоже отклонена") end
+      replacements[rejectedCell.slot] = true
+      print(("Ряд %d, столбец %d. Еду за заменой для отклонённого теплоотвода.")
+        :format(rejectedCell.row, rejectedCell.column))
+    end
     local replenishing = next(needed) ~= nil
     if replenishing then
       print(name .. ". Еду к МЭ-интерфейсу за теплоотводами: " .. neededTypes(needed) .. ".")
