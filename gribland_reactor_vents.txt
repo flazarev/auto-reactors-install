@@ -1,6 +1,6 @@
 $${
 // A — улучшенный теплоотвод. C — компонентный. Точка — место для подачи стержня из МЭ.
-SPLIT("|",".A.A.A.A.|ACACACACA|.A.A.A.A.|A.A.A.A.A|ACACACACA|.A.A.A.A.",&reactor_rows);
+SPLIT("|",".A.A.A.A.|ACACACACA|.A.A.A.A.|A.A.A.A.A|ACAACAACA|.A.A.A.A.",&reactor_rows);
 
 IF(%GUI% == "NONE");
     LOG("Открой выключенный реактор IC2 6×9 и оставь курсор пустым.");

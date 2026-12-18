@@ -32,7 +32,7 @@ local rows = {
   "ACACACACA",
   ".A.A.A.A.",
   "A.A.A.A.A",
-  "ACACACACA",
+  "ACAACAACA",
   ".A.A.A.A.",
 }
 local items = {A = "IC2:reactorVentGold", C = "IC2:reactorVentSpread"}

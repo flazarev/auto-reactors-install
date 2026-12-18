@@ -97,10 +97,10 @@ wget -f https://raw.githubusercontent.com/flazarev/auto-reactors-install/main/se
 ACACACACA
 .A.A.A.A.
 A.A.A.A.A
-ACACACACA
+ACAACAACA
 .A.A.A.A.
 ```
 
-На один реактор нужно **27 улучшенных и 8 компонентных теплоотводов**, на 50 реакторов — **1350 и 400** соответственно. Нумерацию первых 54 ячеек в 58-слотовом инвентаре сверили по `ContainerNuclearReactor` и `TileEntityReactorChamberElectric` из локального IC2 2.2.827. [Доступ робота к отдельным слотам](https://ocdoc.cil.li/component:inventory_controller)
+На один реактор нужно **28 улучшенных и 7 компонентных теплоотводов**, на 50 реакторов — **1400 и 350** соответственно. Нумерацию первых 54 ячеек в 58-слотовом инвентаре сверили по `ContainerNuclearReactor` и `TileEntityReactorChamberElectric` из локального IC2 2.2.827. [Доступ робота к отдельным слотам](https://ocdoc.cil.li/component:inventory_controller)
 
 [API робота](https://ocdoc.cil.li/api:robot) · [Геолайзер](https://ocdoc.cil.li/component:geolyzer) · [Контроллер инвентаря](https://ocdoc.cil.li/component:inventory_controller)
